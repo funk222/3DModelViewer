@@ -1,0 +1,5 @@
+# 3D Model Viewer desktop exe — Python dependencies.
+# Installed on the GitHub Windows runner (see .github/workflows/build-windows-exe.yml).
+# build123d is pinned to the version tested locally (OCP/OpenCascade inside).
+pywebview>=5.0
+build123d==0.13.0
