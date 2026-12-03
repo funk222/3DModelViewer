@@ -61,7 +61,7 @@
     <button id="btnFront">正面</button>
     <button id="btnOrtho" class="on">正交视图</button>
   </div>
-  <div id="hint">支持 STL / 3MF / OBJ（一个 3MF 里的每个零件单独列出）。点“选择文件夹”，整个文件夹里的模型都会列出来；也可以把文件或文件夹直接拖到页面上。每个零件前面有勾选框，勾掉就隐藏。STEP / IGES 需要桌面 exe 版转换才能看。拖动中间的分隔条可以调整左右宽度；点“分解”会把所有零件都炸开。</div>
+  <div id="hint">支持 STL / 3MF / OBJ（一个 3MF 里的每个零件单独列出）。文件只在本地读进内存，不会上传到任何地方。点“选择文件夹”，整个文件夹里的模型都会列出来；也可以把文件或文件夹直接拖到页面上，不用点按钮。每个零件前面有勾选框，勾掉就隐藏。STEP / IGES 需要桌面 exe 版转换才能看。拖动中间的分隔条可以调整左右宽度；点“分解”会把所有零件都炸开。</div>
   <div id="status">还没有加载文件。</div>
   <div id="parts"><div class="empty">零件列表为空。</div></div>
   <div id="err">3D 库加载失败，请重新打开这个文件。</div>
@@ -397,27 +397,36 @@ function autoFit() {
   camera.position.copy(center).addScaledVector(HOME_DIR, md * 1.9);
   FRUSTUM = md * 0.75;
   resize();
-  // 分解方向：偏离中心的零件沿偏离方向飞出；中心重合的零件（比如
-  // 外壳/框架这种嵌套件）原来都共用 (0,0,1) 同一个方向、同一个距离，
-  // 整体一起平移，看起来只有偏离的那个零件被分解了。改成每个重合
-  // 零件取一个 Fibonacci 球面方向，各飞各的方向，全部都分开。
-  const concentric = [];
+  // 分解方向：先把中心互相靠近的零件聚成一簇（比如 10 寸和 7 寸的
+  // 框架，中心只差 0.2 mm）。同一簇的零件如果按各自的偏离方向飞，
+  // 偏离方向几乎平行、距离也几乎相等，会落到同一个地方，看起来
+  // 根本没拆开（2026-12-03 实测：两个框架都飞到 (0,0,126)，
+  // 中心距 0）。所以同一簇的每个零件取一个全局 Fibonacci 球面方向，
+  // 各飞各的方向；落单的零件沿偏离中心的方向飞。
+  const clusterR = md * 0.05;
+  const clusters = [];
   for (const p of parts) {
-    const d = p.center.clone().sub(center);
-    const len = d.length();
-    if (len < md * 0.01) { concentric.push(p); continue; }
-    p.explodeDir = d.normalize();
-    p.explodeDist = md * 0.3 + len * 0.5;
+    const c = clusters.find(c => p.center.distanceTo(c[0].center) < clusterR);
+    if (c) c.push(p); else clusters.push([p]);
   }
-  const nConc = concentric.length;
+  const clustered = clusters.filter(c => c.length > 1).flat();
+  const nCl = clustered.length;
   const ga = Math.PI * (3 - Math.sqrt(5));
-  concentric.forEach((p, j) => {
-    const y = nConc === 1 ? 1 : 1 - (j / (nConc - 1)) * 2;
+  clustered.forEach((p, j) => {
+    const y = nCl === 1 ? 1 : 1 - (j / (nCl - 1)) * 2;
     const r = Math.sqrt(Math.max(0, 1 - y * y));
     const th = ga * j;
     p.explodeDir = new THREE.Vector3(Math.cos(th) * r, y, Math.sin(th) * r).normalize();
-    p.explodeDist = md * 0.35;
+    p.explodeDist = md * 0.5;
   });
+  for (const p of parts) {
+    if (clustered.includes(p)) continue;
+    const d = p.center.clone().sub(center);
+    const len = d.length();
+    if (len < 1e-6) { p.explodeDir = new THREE.Vector3(0, 1, 0); p.explodeDist = md * 0.5; continue; }
+    p.explodeDir = d.normalize();
+    p.explodeDist = md * 0.3 + len * 0.5;
+  }
   controls.update();
 }
 
